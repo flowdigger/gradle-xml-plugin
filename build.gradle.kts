@@ -18,7 +18,7 @@ plugins {
     id("org.flowdigger.dependency-check")
     id("com.github.spotbugs") version "6.5.13" apply false
     id("org.sonarqube") version "7.6.0.18749"
-    id("com.diffplug.spotless") version "8.11.0"
+    id("com.diffplug.spotless") version "8.12.0"
 }
 
 group = "org.flowdigger.gradle"
