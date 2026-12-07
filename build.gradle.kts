@@ -15,9 +15,9 @@ plugins {
     id("checkstyle")
     id("org.owasp.dependencycheck") version "13.0.0"
     id("org.flowdigger.dependency-check")
-    id("com.github.spotbugs") version "6.5.13" apply false
-    id("org.sonarqube") version "7.5.0.8588"
-    id("com.diffplug.spotless") version "8.11.0"
+    id("com.github.spotbugs") version "6.5.15" apply false
+    id("org.sonarqube") version "7.6.0.18749"
+    id("com.diffplug.spotless") version "8.12.0"
 }
 
 group = "org.flowdigger.gradle"
@@ -187,15 +187,15 @@ extensions.getByName("sonar").withGroovyBuilder {
 dependencies {
     constraints {
         add("implementation", "org.apache.httpcomponents.client5:httpclient5:5.6.5")
-        add("implementation", "org.apache.httpcomponents.core5:httpcore5:5.5-beta4")
-        add("implementation", "org.apache.httpcomponents.core5:httpcore5-h2:5.5-beta4")
+        add("implementation", "org.apache.httpcomponents.core5:httpcore5:5.5")
+        add("implementation", "org.apache.httpcomponents.core5:httpcore5-h2:5.5")
     }
 
     add("implementation", "net.sf.saxon:Saxon-HE:13.1")
     add("implementation", "io.xspec:xspec:4.1.2")
-    add("implementation", "org.flowdigger:xir-sax:1.1.0")
-    add("implementation", "com.fasterxml.jackson.core:jackson-databind:2.22.4")
-    add("implementation", "name.dmaus.schxslt:schxslt2:1.11.3")
+    add("implementation", "org.flowdigger:xir-sax:1.0.1")
+    add("implementation", "com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    add("implementation", "name.dmaus.schxslt:schxslt2:1.11.4")
 
     add("testImplementation", gradleTestKit())
     add("testImplementation", "junit:junit:4.13.2")
