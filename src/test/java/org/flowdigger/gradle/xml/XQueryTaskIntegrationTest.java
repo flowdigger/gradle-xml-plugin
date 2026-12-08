@@ -504,7 +504,7 @@ public class XQueryTaskIntegrationTest {
               outputDir.set(layout.buildDirectory.dir('out/xquery'))
             }
             """);
-        write("src/main/xir/input.xir", "(book { id \"b1\" } (title \"XML\"))");
+        write("src/main/xir/input.xir", "(book id=b1 (title XML))");
         write("src/main/xquery/main.xq", "<result>{/book/title/text()}</result>");
 
         TaskOutcome outcome =
@@ -633,7 +633,7 @@ public class XQueryTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xquery/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 
@@ -669,7 +669,7 @@ public class XQueryTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xquery/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 

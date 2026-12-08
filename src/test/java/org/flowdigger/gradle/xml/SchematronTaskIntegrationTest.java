@@ -388,9 +388,7 @@ public class SchematronTaskIntegrationTest {
 
         write(
                 "src/main/schematron/rules.xir",
-                """
-            (schema { xmlns "http://purl.oclc.org/dsdl/schematron" })
-            """);
+                "(schema xmlns=http://purl.oclc.org/dsdl/schematron)");
         write("src/main/schematron/transpile.xsl", transpiler());
         write(
                 "src/main/xir/invalid.xir",

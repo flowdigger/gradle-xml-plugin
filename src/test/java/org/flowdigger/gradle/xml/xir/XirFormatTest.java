@@ -6,6 +6,7 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
+import org.flowdigger.xir.XirException;
 import org.flowdigger.xir.XirParser;
 import org.flowdigger.xir.XirSerializer;
 import org.junit.Assert;
@@ -17,17 +18,12 @@ import org.xml.sax.helpers.DefaultHandler;
 public class XirFormatTest {
 
     @Test
-    public void parsesCanonicalSyntaxWithNamespacesCommentsAndPi() throws Exception {
+    public void parsesXir1DocumentWithNamespacesCommentsAndPi() throws Exception {
         String input =
-                """
-            (m:math
-              { xmlns:m "http://www.w3.org/1998/Math/MathML" id "b1" version "1.0" }
-              (! "this is a comment")
-              (?xml-stylesheet { type "text/xsl" href "style.xsl" })
-              (m:mfrac
-                (m:mi "a")
-                (m:mi "b")))
-            """;
+                "(m:math xmlns:m=http://www.w3.org/1998/Math/MathML id=b1 version=1.0"
+                        + " (!this is a comment)"
+                        + " (?xml-stylesheet type=text/xsl href=style.xsl)"
+                        + " (m:mfrac (m:mi a) (m:mi b)))";
 
         RecordingHandler handler = new RecordingHandler();
         new XirParser().parse(new StringReader(input), handler, handler);
@@ -36,235 +32,64 @@ public class XirFormatTest {
         Assert.assertTrue(handler.events.contains("start:m:math:id=b1,version=1.0"));
         Assert.assertTrue(handler.events.contains("comment:this is a comment"));
         Assert.assertTrue(
-                handler.events.contains("pi:xml-stylesheet:type=\"text/xsl\" href=\"style.xsl\""));
+                handler.events.contains("pi:xml-stylesheet:type=text/xsl href=style.xsl"));
         Assert.assertTrue(handler.events.contains("chars:a"));
         Assert.assertTrue(handler.events.contains("chars:b"));
     }
 
     @Test
-    public void serializesCanonicalSyntaxWithStablePiTokens() throws Exception {
+    public void serializesXir1AttributesAndProcessingInstructions() throws Exception {
         String input =
-                """
-            (book
-              { id "b1" version "1.0" }
-              (?xml-stylesheet { type "text/xsl" href "style.xsl" })
-              (title "XML"))
-            """;
+                "(book id=b1 version=1.0 (?xml-stylesheet type=text/xsl href=style.xsl)"
+                        + " (title XML))";
 
         StringWriter writer = new StringWriter();
         XirSerializer serializer = new XirSerializer(writer, XirSerializer.OutputFormat.COMPACT);
         new XirParser().parse(new StringReader(input), serializer, serializer);
 
         String output = writer.toString();
-        Assert.assertTrue(output.contains("{id \"b1\" version \"1.0\"}"));
+        Assert.assertTrue(output, output.contains("id=b1"));
+        Assert.assertTrue(output, output.contains("version=1.0"));
         Assert.assertTrue(
-                output.contains("(?xml-stylesheet {type \"text/xsl\" href \"style.xsl\"})"));
+                output, output.contains("(?xml-stylesheet type=text/xsl href=style.xsl)"));
+        Assert.assertTrue(output, output.contains("(title \"XML\")"));
     }
 
     @Test
-    public void rejectsLegacyAtAttributeSyntax() {
-        String input = "(book (@id \"b1\") (title \"XML\"))";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertNotNull(error.getMessage());
+    public void rejectsObsoleteAtAttributeSyntax() {
+        String input = "(book (@id b1) (title XML))";
+        Assert.assertThrows(
+                XirException.class,
+                () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
     }
 
     @Test
-    public void parsesSxdmDocumentNodeMapArrayAndTypedAtomic() throws Exception {
-        String input =
-                """
-            (.
-              (! "lead comment")
-              (book
-                { xmlns:m "urn:math" id "b1" }
-                (xdm:map { meta (xdm:map { name "John" age 42 }) })
-                (xdm:array [ "A" 7 (xs:boolean true) ])
-                (xs:date "2026-09-06")
-                (?xml-stylesheet { href "main.xsl" type "text/xsl" })
-                (m:title "XML")))
-            """;
-
+    public void parsesMixedTextAndPreservesQuotedWhitespace() throws Exception {
+        String input = "(book \"before \" (em important) \" after\")";
         RecordingHandler handler = new RecordingHandler();
         new XirParser().parse(new StringReader(input), handler, handler);
 
-        Assert.assertTrue(handler.events.contains("comment:lead comment"));
-        Assert.assertTrue(handler.events.contains("spm:m=urn:math"));
-        Assert.assertTrue(handler.events.contains("start:book:id=b1"));
-        Assert.assertTrue(
-                handler.events.stream().anyMatch(event -> event.startsWith("start:xdm:map")));
-        Assert.assertTrue(
-                handler.events.stream().anyMatch(event -> event.startsWith("start:xdm:array")));
-        Assert.assertTrue(
-                handler.events.stream()
-                        .anyMatch(
-                                event -> event.startsWith("start:xdm:typed-atomic:type=xs:date")));
+        Assert.assertTrue(handler.events.contains("chars:before "));
+        Assert.assertTrue(handler.events.contains("chars:important"));
+        Assert.assertTrue(handler.events.contains("chars: after"));
     }
 
     @Test
-    public void roundTripsSxdmConstructsInCompactMode() throws Exception {
-        String input =
-                """
-            (.
-              (book
-                { id "b1" }
-                (xdm:map { data (xdm:map { name "John" age 42 }) })
-                (xdm:array [ "A" 7 (xs:boolean true) ])
-                (xs:date "2026-09-06")))
-            """;
-
-        StringWriter writer = new StringWriter();
-        XirSerializer serializer = new XirSerializer(writer, XirSerializer.OutputFormat.COMPACT);
-        new XirParser().parse(new StringReader(input), serializer, serializer);
-
-        String output = writer.toString();
-        Assert.assertTrue(output, output.contains("{data"));
-        Assert.assertTrue(output, output.contains("name") && output.contains("John"));
-        Assert.assertTrue(output, output.contains("age") && output.contains("42"));
-        Assert.assertTrue(output, output.contains("["));
-        Assert.assertTrue(output, output.contains("xs:boolean"));
-    }
-
-    @Test
-    public void supportsBareSequenceBlockAsNode() throws Exception {
-        String input = "(book [\"A\" \"B\"])";
-        RecordingHandler handler = new RecordingHandler();
-        new XirParser().parse(new StringReader(input), handler);
-        Assert.assertTrue(
-                handler.events.stream().anyMatch(event -> event.startsWith("start:xdm:array")));
-    }
-
-    @Test
-    public void serializesCanonicalCommentAndPiMapSyntaxWhenEnabled() throws Exception {
-        String input =
-                """
-            (.
-              (! "lead comment")
-              (?xml-stylesheet { href "main.xsl" type "text/xsl" })
-              (book { id "b1" } (title "XML")))
-            """;
-
-        StringWriter writer = new StringWriter();
-        XirSerializer serializer =
-                new XirSerializer(
-                        writer,
-                        XirSerializer.OutputFormat.COMPACT,
-                        XirSerializer.SyntaxMode.CANONICAL);
-        new XirParser().parse(new StringReader(input), serializer, serializer);
-
-        String output = writer.toString();
-        Assert.assertTrue(output.contains("(! \"lead comment\")"));
-        Assert.assertTrue(
-                output.contains("(?xml-stylesheet {href \"main.xsl\" type \"text/xsl\"})"));
-        Assert.assertTrue(output.startsWith("(. "));
-    }
-
-    @Test
-    public void parsesAndRoundTripsDocumentXmlDeclarationMap() throws Exception {
-        String input =
-                """
-            (.
-              { version "1.0" encoding "UTF-8" }
-              (book { id "b1" } (title "XML")))
-            """;
-
-        RecordingHandler handler = new RecordingHandler();
-        new XirParser().parse(new StringReader(input), handler, handler);
-        Assert.assertTrue(
-                handler.events.stream()
-                        .anyMatch(
-                                event ->
-                                        event.startsWith(
-                                                "start:xdm:xml-decl:version=1.0,encoding=UTF-8")));
-
-        StringWriter writer = new StringWriter();
-        XirSerializer serializer =
-                new XirSerializer(
-                        writer,
-                        XirSerializer.OutputFormat.COMPACT,
-                        XirSerializer.SyntaxMode.CANONICAL);
-        new XirParser().parse(new StringReader(input), serializer, serializer);
-
-        String output = writer.toString();
-        Assert.assertTrue(output.contains("{version \"1.0\" encoding \"UTF-8\"}"));
-    }
-
-    @Test
-    public void rejectsMapWithMissingValue() {
-        String input = "(book { id })";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(
-                error.getMessage().contains("Unexpected end of input")
-                        || error.getMessage().contains("Value token missing"));
-    }
-
-    @Test
-    public void rejectsArrayWithMissingClosingBracket() {
-        String input = "(book (xdm:array [\"A\" \"B\"))";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(
-                error.getMessage().contains("Unexpected end of input while parsing array")
-                        || error.getMessage().contains("Expected ')'")
-                        || error.getMessage().contains("Value token missing"));
-    }
-
-    @Test
-    public void rejectsTypedAtomicWithoutValue() {
-        String input = "(book (xs:boolean))";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(
-                error.getMessage().contains("Typed atomic value missing")
-                        || error.getMessage().contains("Unexpected end of input"));
-    }
-
-    @Test
-    public void rejectsPiMapWithNonAtomicValue() {
-        String input = "(?xml-stylesheet { href { nested \"x\" } })";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(error.getMessage().contains("must be atomic"));
-    }
-
-    @Test
-    public void supportsTopLevelMapAsNode() throws Exception {
-        String input = "{ key \"value\" }";
-        RecordingHandler handler = new RecordingHandler();
-        new XirParser().parse(new StringReader(input), handler);
-        Assert.assertTrue(
-                handler.events.stream().anyMatch(event -> event.startsWith("start:xdm:map")));
-    }
-
-    @Test
-    public void rejectsXdmMapWithoutAssociativePayload() {
-        String input = "(xdm:map \"oops\")";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(
-                error.getMessage().contains("xdm:map requires associative payload block"));
-    }
-
-    @Test
-    public void rejectsAssociativeBlockAfterStructuredChildren() {
-        String input = "(book (title \"x\") { id \"b1\" })";
-        IOException error =
-                Assert.assertThrows(
-                        IOException.class,
-                        () -> new XirParser().parse(new StringReader(input), new DefaultHandler()));
-        Assert.assertTrue(error.getMessage().contains("allowed only before child nodes"));
+    public void rejectsXdmMapAndArrayAtSaxBoundary() {
+        for (String input : List.of("(book {key=value})", "(book [one two])")) {
+            IOException error =
+                    Assert.assertThrows(
+                            IOException.class,
+                            () ->
+                                    new XirParser()
+                                            .parse(new StringReader(input), new DefaultHandler()));
+            Assert.assertTrue(
+                    error.getMessage(),
+                    error.getMessage()
+                            .contains(
+                                    "XIR value cannot be represented losslessly as a SAX"
+                                            + " document"));
+        }
     }
 
     private static final class RecordingHandler extends DefaultHandler implements LexicalHandler {
@@ -281,30 +106,27 @@ public class XirFormatTest {
         }
 
         @Override
-        public void startElement(
-                String uri, String localName, String qName, Attributes attributes) {
-            StringBuilder sb = new StringBuilder();
-            sb.append("start:").append(qName);
-            if (attributes.getLength() > 0) {
-                sb.append(":");
-                for (int i = 0; i < attributes.getLength(); i++) {
-                    if (i > 0) {
-                        sb.append(",");
-                    }
-                    sb.append(attributes.getQName(i)).append("=").append(attributes.getValue(i));
-                }
+        public void startElement(String uri, String local, String qName, Attributes attributes) {
+            StringBuilder event = new StringBuilder("start:").append(qName);
+            for (int i = 0; i < attributes.getLength(); i++) {
+                event.append(i == 0 ? ":" : ",")
+                        .append(attributes.getQName(i))
+                        .append("=")
+                        .append(attributes.getValue(i));
             }
-            events.add(sb.toString());
-        }
-
-        @Override
-        public void endElement(String uri, String localName, String qName) {
-            events.add("end:" + qName);
+            events.add(event.toString());
         }
 
         @Override
         public void characters(char[] ch, int start, int length) {
-            events.add("chars:" + new String(ch, start, length));
+            if (length > 0) {
+                events.add("chars:" + new String(ch, start, length));
+            }
+        }
+
+        @Override
+        public void comment(char[] ch, int start, int length) {
+            events.add("comment:" + new String(ch, start, length));
         }
 
         @Override
@@ -329,10 +151,5 @@ public class XirFormatTest {
 
         @Override
         public void endCDATA() {}
-
-        @Override
-        public void comment(char[] ch, int start, int length) {
-            events.add("comment:" + new String(ch, start, length));
-        }
     }
 }

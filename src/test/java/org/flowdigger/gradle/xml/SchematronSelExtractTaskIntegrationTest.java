@@ -309,11 +309,8 @@ public class SchematronSelExtractTaskIntegrationTest {
 
         write(
                 "src/main/xir/canonical.xir",
-                """
-            (c:Document {xmlns:c "http://flowdigger.org/canonical"}
-              (c:Body
-                (c:Paragraph "Hello from xir")))
-            """);
+                "(c:Document xmlns:c=http://flowdigger.org/canonical "
+                        + "(c:Body (c:Paragraph \"Hello from xir\")))");
 
         newGradleRunner()
                 .withProjectDir(testProjectDir.getRoot())
@@ -328,11 +325,10 @@ public class SchematronSelExtractTaskIntegrationTest {
         assertTrue(content.contains("sel:Observation"));
         assertTrue(content.contains("Hello from xir"));
         assertTrue(!content.contains("<sel:Observation"));
-        assertTrue(content.contains("xmlns:sel \"http://flowdigger.org/sel\""));
-        assertTrue(content.contains("xmlns:c \"http://flowdigger.org/canonical\""));
-        assertTrue(content.contains("path \"/c:Document[1]/c:Body[1]/c:Paragraph[1]\""));
+        assertTrue(content.contains("xmlns:sel=http://flowdigger.org/sel"));
+        assertTrue(content.contains("xmlns:c=http://flowdigger.org/canonical"));
+        assertTrue(content.contains("path=\"/c:Document[1]/c:Body[1]/c:Paragraph[1]\""));
         assertTrue(!content.contains("Q{http://flowdigger.org/canonical}"));
-        assertTrue(!content.contains("(c:Paragraph\n          {xmlns:c"));
     }
 
     @Test
