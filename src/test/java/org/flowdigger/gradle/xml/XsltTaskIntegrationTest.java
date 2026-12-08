@@ -732,7 +732,7 @@ public class XsltTaskIntegrationTest {
               outputDir.set(layout.buildDirectory.dir('out/xslt'))
             }
             """);
-        write("src/main/xir/input.xir", "(book { id \"b1\" } (title \"XML\"))");
+        write("src/main/xir/input.xir", "(book id=b1 (title XML))");
         write(
                 "src/main/xslt/identity.xsl",
                 """
@@ -888,7 +888,7 @@ public class XsltTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 
@@ -929,7 +929,7 @@ public class XsltTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 
@@ -970,7 +970,7 @@ public class XsltTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 
@@ -1106,7 +1106,7 @@ public class XsltTaskIntegrationTest {
 
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String xir = read(new File(testProjectDir.getRoot(), "build/out/xir/input.xir"));
-        assertTrue(xir.contains("{xmlns \"http://www.w3.org/1998/Math/MathML\"}"));
+        assertTrue(xir.contains("xmlns=http://www.w3.org/1998/Math/MathML"));
         String xml = read(new File(testProjectDir.getRoot(), "build/out/xml/result.xml"));
         assertTrue(xml.contains("<math xmlns=\"http://www.w3.org/1998/Math/MathML\">"));
         assertTrue(xml.contains("<mfrac>"));
@@ -1127,14 +1127,12 @@ public class XsltTaskIntegrationTest {
               xirFormat.set('beautified')
             }
             """);
-        write("src/main/xir/input.xir", "(book { id \"b1\" } (title \"XML\"))");
+        write("src/main/xir/input.xir", "(book id=b1 (title XML))");
         write(
                 "src/main/xslt/identity.xir",
-                """
-            (xsl:stylesheet
-              { version "3.0" xmlns:xsl "http://www.w3.org/1999/XSL/Transform" }
-              (xsl:mode { on-no-match "shallow-copy" }))
-            """);
+                "(xsl:stylesheet version=3.0 "
+                        + "xmlns:xsl=http://www.w3.org/1999/XSL/Transform "
+                        + "(xsl:mode on-no-match=shallow-copy))");
 
         TaskOutcome outcome =
                 newGradleRunner()
@@ -1148,7 +1146,7 @@ public class XsltTaskIntegrationTest {
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("(book"));
-        assertTrue(output.contains("{id \"b1\"}"));
+        assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
     }
 

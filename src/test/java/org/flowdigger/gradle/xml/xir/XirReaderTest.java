@@ -94,7 +94,7 @@ public class XirReaderTest {
 
     @Test
     public void parsesFromCharacterByteAndSystemIdSources() throws Exception {
-        String xir = "(. (! \"c\") (book { id \"b1\" } (title \"XML\")))";
+        String xir = "(!c) (book id=b1 (title XML))";
 
         XirReader fromChars = new XirReader();
         RecordingHandler charsHandler = new RecordingHandler();

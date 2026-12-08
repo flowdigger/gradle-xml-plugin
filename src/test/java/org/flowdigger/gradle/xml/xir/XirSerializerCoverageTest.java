@@ -7,68 +7,53 @@ import org.flowdigger.xir.XirParser;
 import org.flowdigger.xir.XirSerializer;
 import org.junit.Assert;
 import org.junit.Test;
+import org.xml.sax.SAXException;
 
 public class XirSerializerCoverageTest {
 
     @Test
-    public void rendersLegacyModeShapesWhenRequested() throws Exception {
+    public void serializesXir1DocumentWithNamespacesCommentsAndPi() throws Exception {
         String input =
-                """
-            (.
-              (book { xmlns:m "urn:math" id "b1" }
-                (! "legacy-comment")
-                (?xml-stylesheet { type "text/xsl" href "style.xsl" })
-                (m:title "XML")))
-            """;
+                "(m:book xmlns:m=urn:math id=b1 (!legacy-comment)"
+                        + " (?xml-stylesheet type=text/xsl href=style.xsl) (m:title XML))";
 
         StringWriter writer = new StringWriter();
-        XirSerializer serializer =
-                new XirSerializer(
-                        writer,
-                        XirSerializer.OutputFormat.BEAUTIFIED,
-                        XirSerializer.SyntaxMode.LEGACY);
+        XirSerializer serializer = new XirSerializer(writer, XirSerializer.OutputFormat.BEAUTIFIED);
 
         new XirParser().parse(new StringReader(input), serializer, serializer);
         String output = writer.toString();
 
-        Assert.assertTrue(output.contains("[id \"b1\"]"));
+        Assert.assertTrue(output, output.contains("xmlns:m=urn:math"));
+        Assert.assertTrue(output, output.contains("id=b1"));
+        Assert.assertTrue(output, output.contains("(!legacy-comment)"));
         Assert.assertTrue(
-                output.contains("[ns \"m\" \"urn:math\"]")
-                        || output.contains("[ns \"\" \"urn:math\"]"));
-        Assert.assertTrue(output.contains("(# \"legacy-comment\")"));
-        Assert.assertTrue(
-                output.contains("(?xml-stylesheet type=\"text/xsl\" href=\"style.xsl\")"));
+                output, output.contains("(?xml-stylesheet type=text/xsl href=style.xsl)"));
+        Assert.assertTrue(output, output.contains("(m:title \"XML\")"));
     }
 
     @Test
-    public void rendersEmptyCanonicalDocumentWhenNoEvents() throws Exception {
+    public void rejectsDocumentWithoutOneElement() throws Exception {
         StringWriter writer = new StringWriter();
-        XirSerializer serializer =
-                new XirSerializer(
-                        writer,
-                        XirSerializer.OutputFormat.BEAUTIFIED,
-                        XirSerializer.SyntaxMode.CANONICAL);
+        XirSerializer serializer = new XirSerializer(writer);
 
         serializer.startDocument();
-        serializer.endDocument();
-
-        Assert.assertEquals("(.)" + System.lineSeparator(), writer.toString());
+        SAXException error = Assert.assertThrows(SAXException.class, serializer::endDocument);
+        Assert.assertTrue(error.getMessage().contains("XIR event failed"));
+        Assert.assertTrue(error.getCause().getMessage().contains("exactly one element"));
     }
 
     @Test
-    public void keepsRawPiDataWhenNotTokenized() throws Exception {
+    public void preservesRawProcessingInstructionData() throws Exception {
         StringWriter writer = new StringWriter();
-        XirSerializer serializer =
-                new XirSerializer(
-                        writer,
-                        XirSerializer.OutputFormat.COMPACT,
-                        XirSerializer.SyntaxMode.CANONICAL);
+        XirSerializer serializer = new XirSerializer(writer);
 
         serializer.startDocument();
+        serializer.startElement("", "root", "root", new org.xml.sax.helpers.AttributesImpl());
         serializer.processingInstruction("target", "raw-data without-equals");
+        serializer.endElement("", "root", "root");
         serializer.endDocument();
 
-        String output = writer.toString();
-        Assert.assertTrue(output.contains("(?target {data \"raw-data without-equals\"})"));
+        Assert.assertTrue(
+                writer.toString(), writer.toString().contains("(?target raw-data without-equals)"));
     }
 }
