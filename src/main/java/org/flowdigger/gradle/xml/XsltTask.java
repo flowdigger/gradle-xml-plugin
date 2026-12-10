@@ -74,7 +74,13 @@ public abstract class XsltTask extends AbstractXmlTransformTask {
                         Files.newBufferedWriter(outputFile.toPath(), StandardCharsets.UTF_8)) {
                     XsltTransformer transformer = createTransformer(executable, inputFile, params);
                     Destination destination =
-                            new SAXDestination(new XirSerializer(writer, resolveXirOutputFormat()));
+                            new SAXDestination(
+                                    new XirSerializer(
+                                            writer,
+                                            resolveXirOutputFormat(),
+                                            XirSerializer.SyntaxMode.CANONICAL,
+                                            XirSerializer.AutoTypingMode.STRICT_STRING,
+                                            getXirStructuralIndentation().get()));
                     transformer.setDestination(destination);
                     transformer.transform();
                 }

@@ -144,6 +144,9 @@ Transformations use `XsltTask` and `XQueryTask`.
 - `outputExtension`
 - `outputMethod` (`xml`, `json`, `text`)
 - `outputFormat` (`compact`, `beautified`) for XIR/canonical JSON style
+- `xirStructuralIndentation` (default `false`) enables multiline XIR structure.
+  Standard XIR readers expose added indentation as text; enable only when
+  consumers can safely ignore structural whitespace.
 - `outputMode` (`auto`, `native`, `canonical`) for JSON routing
 - `workers`
 - `failOnError`

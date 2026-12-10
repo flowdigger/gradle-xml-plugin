@@ -934,6 +934,45 @@ public class XsltTaskIntegrationTest {
     }
 
     @Test
+    public void structurallyIndentsXirWhenExplicitlyEnabled() throws IOException {
+        write("settings.gradle", "rootProject.name = 'xslt-xir-structural-indent-test'");
+        write(
+                "build.gradle",
+                """
+            plugins { id 'org.flowdigger.xml' }
+            tasks.register('runXslt', org.flowdigger.gradle.xml.XsltTask) {
+              style 'src/main/xslt/identity.xsl'
+              source 'src/main/xml/input.xml'
+              outputDir.set(layout.buildDirectory.dir('out/xslt'))
+              outputExtension.set('.xir')
+              xirFormat.set('beautified')
+              xirStructuralIndentation.set(true)
+            }
+            """);
+        write("src/main/xml/input.xml", "<book id='b1'><title>XML</title></book>");
+        write(
+                "src/main/xslt/identity.xsl",
+                """
+            <xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
+              <xsl:mode on-no-match='shallow-copy'/>
+            </xsl:stylesheet>
+            """);
+
+        TaskOutcome outcome =
+                newGradleRunner()
+                        .withProjectDir(testProjectDir.getRoot())
+                        .withPluginClasspath()
+                        .withArguments("runXslt")
+                        .build()
+                        .task(":runXslt")
+                        .getOutcome();
+        assertEquals(TaskOutcome.SUCCESS, outcome);
+        String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
+        assertTrue(output.contains("\n"));
+        assertTrue(output.contains("(title XML)"));
+    }
+
+    @Test
     public void transformsXmlToPrettyAliasXirOutput() throws IOException {
         write("settings.gradle", "rootProject.name = 'xslt-xir-output-pretty-alias-test'");
         write(

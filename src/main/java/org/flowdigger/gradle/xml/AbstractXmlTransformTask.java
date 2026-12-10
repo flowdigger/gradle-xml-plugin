@@ -129,6 +129,15 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
     public abstract Property<String> getXirFormat();
 
     /**
+     * Enables structural indentation in beautified XIR output.
+     * Standard readers expose the indentation as text.
+     *
+     * @return structural indentation property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getXirStructuralIndentation();
+
+    /**
      * Canonical output-format alias for {@link #getXirFormat()}.
      *
      * @return S-expression output format property
@@ -217,6 +226,7 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
     public AbstractXmlTransformTask() {
         getOutputExtension().convention(".xml");
         getXirFormat().convention("compact");
+        getXirStructuralIndentation().convention(false);
         getJsonMode().convention("auto");
         getWorkers().convention(1);
         getFailOnError().convention(true);
