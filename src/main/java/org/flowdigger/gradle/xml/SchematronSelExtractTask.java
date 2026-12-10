@@ -93,6 +93,7 @@ public abstract class SchematronSelExtractTask extends org.gradle.api.DefaultTas
         getFailOnError().convention(true);
         getJsonMode().convention("auto");
         getXirFormat().convention("compact");
+        getXirStructuralIndentation().convention(false);
         getPhase().convention("#DEFAULT");
     }
 
@@ -209,6 +210,15 @@ public abstract class SchematronSelExtractTask extends org.gradle.api.DefaultTas
     @Input
     @Optional
     public abstract Property<String> getXirFormat();
+
+    /**
+     * Enables structural indentation in beautified XIR output.
+     * Standard readers expose the indentation as text.
+     *
+     * @return structural indentation property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getXirStructuralIndentation();
 
     /**
      * Canonical output-format alias for {@link #getXirFormat()}.
@@ -626,7 +636,10 @@ public abstract class SchematronSelExtractTask extends org.gradle.api.DefaultTas
                 normalizeNamespacesForXir(document);
                 Transformer transformer = TransformerFactory.newDefaultInstance().newTransformer();
                 SAXResult destination =
-                        new SAXResult(new XirSerializer(writer, resolveXirOutputFormat()));
+                        new SAXResult(new XirSerializer(writer, resolveXirOutputFormat(),
+                                XirSerializer.SyntaxMode.CANONICAL,
+                                XirSerializer.AutoTypingMode.STRICT_STRING,
+                                getXirStructuralIndentation().get()));
                 transformer.transform(new DOMSource(document), destination);
             }
             moveReplacing(targetFile, tempFile);

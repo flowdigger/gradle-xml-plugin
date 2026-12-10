@@ -21,7 +21,7 @@ plugins {
 }
 
 group = "org.flowdigger.gradle"
-version = "1.1.1"
+version = "1.1.2"
 
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.lowercase() }
 val enableSpotbugs = providers.gradleProperty("enableSpotbugs")
@@ -60,6 +60,7 @@ extensions.configure<org.gradle.api.plugins.quality.CheckstyleExtension> {
 }
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
@@ -193,7 +194,7 @@ dependencies {
 
     add("implementation", "net.sf.saxon:Saxon-HE:13.1")
     add("implementation", "io.xspec:xspec:4.1.2")
-    add("implementation", "org.flowdigger:xir-sax:1.1.1")
+    add("implementation", "org.flowdigger:xir-sax:1.1.2")
     add("implementation", "com.fasterxml.jackson.core:jackson-databind:2.23.0")
     add("implementation", "name.dmaus.schxslt:schxslt2:1.11.4")
 

@@ -674,6 +674,36 @@ public class XQueryTaskIntegrationTest {
     }
 
     @Test
+    public void structurallyIndentsXirOutputWithXQuery() throws IOException {
+        write("settings.gradle", "rootProject.name = 'xquery-xir-structural-indent-test'");
+        write(
+                "build.gradle",
+                """
+            plugins { id 'org.flowdigger.xml' }
+            tasks.register('runXQuery', org.flowdigger.gradle.xml.XQueryTask) {
+              query 'src/main/xquery/main.xq'
+              source 'src/main/xml/input.xml'
+              outputDir.set(layout.buildDirectory.dir('out/xquery'))
+              outputExtension.set('.xir')
+              xirFormat.set('beautified')
+              xirStructuralIndentation.set(true)
+            }
+            """);
+        write("src/main/xml/input.xml", "<book id='b1'><title>XML</title></book>");
+        write("src/main/xquery/main.xq", "<book id='b1'><title>{/book/title/text()}</title></book>");
+
+        TaskOutcome outcome = newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("runXQuery")
+                .build().task(":runXQuery").getOutcome();
+        assertEquals(TaskOutcome.SUCCESS, outcome);
+        String output = read(new File(testProjectDir.getRoot(), "build/out/xquery/input.xir"));
+        assertTrue(output.contains("\n"));
+        assertTrue(output.contains("(title XML)"));
+    }
+
+    @Test
     public void transformsCanonicalJsonInputWithXQuery() throws IOException {
         write("settings.gradle", "rootProject.name = 'xquery-json-input-canonical-test'");
         write(

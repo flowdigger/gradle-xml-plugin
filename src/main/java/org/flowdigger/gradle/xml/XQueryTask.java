@@ -73,7 +73,10 @@ public abstract class XQueryTask extends AbstractXmlTransformTask {
                 XQueryEvaluator evaluator =
                         createEvaluator(executable, processor, inputFile, params);
                 Destination destination =
-                        new SAXDestination(new XirSerializer(writer, resolveXirOutputFormat()));
+                        new SAXDestination(new XirSerializer(writer, resolveXirOutputFormat(),
+                                XirSerializer.SyntaxMode.CANONICAL,
+                                XirSerializer.AutoTypingMode.STRICT_STRING,
+                                getXirStructuralIndentation().get()));
                 evaluator.run(destination);
             }
             return;

@@ -287,6 +287,7 @@ public class SchematronSelExtractTaskIntegrationTest {
               outputDir.set(layout.buildDirectory.dir('out/sel'))
               groupOutput 'knowledge', 'sel/knowledge.xir'
               outputFormat 'beautified'
+              xirStructuralIndentation.set(true)
               failOnError.set(true)
             }
             """);
@@ -322,6 +323,7 @@ public class SchematronSelExtractTaskIntegrationTest {
                 new File(testProjectDir.getRoot(), "build/out/sel/canonical/sel/knowledge.xir");
         assertTrue(knowledge.exists());
         String content = read(knowledge);
+        assertTrue(content.contains("\n"));
         assertTrue(content.contains("sel:Observation"));
         assertTrue(content.contains("Hello from xir"));
         assertTrue(!content.contains("<sel:Observation"));
