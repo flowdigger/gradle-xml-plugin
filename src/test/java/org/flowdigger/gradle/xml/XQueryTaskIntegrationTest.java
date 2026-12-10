@@ -690,13 +690,18 @@ public class XQueryTaskIntegrationTest {
             }
             """);
         write("src/main/xml/input.xml", "<book id='b1'><title>XML</title></book>");
-        write("src/main/xquery/main.xq", "<book id='b1'><title>{/book/title/text()}</title></book>");
+        write(
+                "src/main/xquery/main.xq",
+                "<book id='b1'><title>{/book/title/text()}</title></book>");
 
-        TaskOutcome outcome = newGradleRunner()
-                .withProjectDir(testProjectDir.getRoot())
-                .withPluginClasspath()
-                .withArguments("runXQuery")
-                .build().task(":runXQuery").getOutcome();
+        TaskOutcome outcome =
+                newGradleRunner()
+                        .withProjectDir(testProjectDir.getRoot())
+                        .withPluginClasspath()
+                        .withArguments("runXQuery")
+                        .build()
+                        .task(":runXQuery")
+                        .getOutcome();
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xquery/input.xir"));
         assertTrue(output.contains("\n"));

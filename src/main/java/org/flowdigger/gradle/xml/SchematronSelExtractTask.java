@@ -636,10 +636,13 @@ public abstract class SchematronSelExtractTask extends org.gradle.api.DefaultTas
                 normalizeNamespacesForXir(document);
                 Transformer transformer = TransformerFactory.newDefaultInstance().newTransformer();
                 SAXResult destination =
-                        new SAXResult(new XirSerializer(writer, resolveXirOutputFormat(),
-                                XirSerializer.SyntaxMode.CANONICAL,
-                                XirSerializer.AutoTypingMode.STRICT_STRING,
-                                getXirStructuralIndentation().get()));
+                        new SAXResult(
+                                new XirSerializer(
+                                        writer,
+                                        resolveXirOutputFormat(),
+                                        XirSerializer.SyntaxMode.CANONICAL,
+                                        XirSerializer.AutoTypingMode.STRICT_STRING,
+                                        getXirStructuralIndentation().get()));
                 transformer.transform(new DOMSource(document), destination);
             }
             moveReplacing(targetFile, tempFile);

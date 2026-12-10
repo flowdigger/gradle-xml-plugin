@@ -958,11 +958,14 @@ public class XsltTaskIntegrationTest {
             </xsl:stylesheet>
             """);
 
-        TaskOutcome outcome = newGradleRunner()
-                .withProjectDir(testProjectDir.getRoot())
-                .withPluginClasspath()
-                .withArguments("runXslt")
-                .build().task(":runXslt").getOutcome();
+        TaskOutcome outcome =
+                newGradleRunner()
+                        .withProjectDir(testProjectDir.getRoot())
+                        .withPluginClasspath()
+                        .withArguments("runXslt")
+                        .build()
+                        .task(":runXslt")
+                        .getOutcome();
         assertEquals(TaskOutcome.SUCCESS, outcome);
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("\n"));
