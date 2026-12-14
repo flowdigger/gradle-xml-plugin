@@ -364,10 +364,10 @@ public class XQueryTaskIntegrationTest {
     }
 
     /**
-     * Verifies per-file timestamp checks skip transformation and emit lifecycle logs.
+     * Verifies rerun-tasks transforms even when outputs have newer timestamps.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerThanSourceAndQuery() throws IOException {
+    public void rerunTransformsWhenOutputIsNewerThanSourceAndQuery() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -416,14 +416,14 @@ public class XQueryTaskIntegrationTest {
                         .withArguments("runXQuery", "--rerun-tasks")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
     }
 
     /**
-     * Verifies timestamp-based skip still applies even when non-file inputs (params) change.
+     * Verifies parameter changes invalidate newer outputs.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerEvenIfParamsChange() throws IOException {
+    public void transformsWhenParamsChangeDespiteNewerOutput() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -484,11 +484,11 @@ public class XQueryTaskIntegrationTest {
                 newGradleRunner()
                         .withProjectDir(testProjectDir.getRoot())
                         .withPluginClasspath()
-                        .withArguments("runXQuery", "--rerun-tasks")
+                        .withArguments("runXQuery")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
-        assertTrue(read(output).contains("<result>Hello Gradle</result>"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
+        assertTrue(read(output).contains("<result>Hi Gradle</result>"));
     }
 
     @Test
@@ -671,6 +671,41 @@ public class XQueryTaskIntegrationTest {
         assertTrue(output.contains("(book"));
         assertTrue(output.contains("id=b1"));
         assertTrue(output.contains("(title \"XML\")"));
+    }
+
+    @Test
+    public void structurallyIndentsXirOutputWithXQuery() throws IOException {
+        write("settings.gradle", "rootProject.name = 'xquery-xir-structural-indent-test'");
+        write(
+                "build.gradle",
+                """
+            plugins { id 'org.flowdigger.xml' }
+            tasks.register('runXQuery', org.flowdigger.gradle.xml.XQueryTask) {
+              query 'src/main/xquery/main.xq'
+              source 'src/main/xml/input.xml'
+              outputDir.set(layout.buildDirectory.dir('out/xquery'))
+              outputExtension.set('.xir')
+              xirFormat.set('beautified')
+              xirStructuralIndentation.set(true)
+            }
+            """);
+        write("src/main/xml/input.xml", "<book id='b1'><title>XML</title></book>");
+        write(
+                "src/main/xquery/main.xq",
+                "<book id='b1'><title>{/book/title/text()}</title></book>");
+
+        TaskOutcome outcome =
+                newGradleRunner()
+                        .withProjectDir(testProjectDir.getRoot())
+                        .withPluginClasspath()
+                        .withArguments("runXQuery")
+                        .build()
+                        .task(":runXQuery")
+                        .getOutcome();
+        assertEquals(TaskOutcome.SUCCESS, outcome);
+        String output = read(new File(testProjectDir.getRoot(), "build/out/xquery/input.xir"));
+        assertTrue(output.contains("\n"));
+        assertTrue(output.contains("(title XML)"));
     }
 
     @Test

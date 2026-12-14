@@ -44,6 +44,8 @@ import org.gradle.work.DisableCachingByDefault;
 @DisableCachingByDefault(because = "Uses external transform engines and file trees")
 public abstract class AbstractXmlTransformTask extends SourceTask {
 
+    private final org.gradle.api.file.FileTree incrementalSource = super.getSource();
+    private transient volatile TransformState activeState;
     private static final Set<String> SUPPORTED_OUTPUT_METHODS = Set.of("xml", "json", "text");
     private static final Set<String> SUPPORTED_SEXPR_FORMATS = Set.of("compact", "beautified");
     private static final Set<String> SUPPORTED_JSON_MODES = Set.of("auto", "native", "canonical");
@@ -129,6 +131,15 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
     public abstract Property<String> getXirFormat();
 
     /**
+     * Enables structural indentation in beautified XIR output.
+     * Standard readers expose the indentation as text.
+     *
+     * @return structural indentation property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getXirStructuralIndentation();
+
+    /**
      * Canonical output-format alias for {@link #getXirFormat()}.
      *
      * @return S-expression output format property
@@ -212,14 +223,52 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
     public abstract Property<Boolean> getFailOnError();
 
     /**
+     * Forces every selected source to be transformed on every invocation.
+     *
+     * @return force property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getForce();
+
+    /**
+     * Enables per-file processing when Gradle reports incremental source changes.
+     *
+     * @return incremental processing property, enabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getIncrementalProcessing();
+
+    /**
+     * Replaces existing outputs before transforming selected sources.
+     *
+     * @return replacement property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getReplaceExistingOutputs();
+
+    /**
+     * Start parameters of the executing build, resolved at execution time so that
+     * {@code --rerun-tasks} is honored even when the configuration cache is reused.
+     *
+     * @return current start parameters
+     */
+    @javax.inject.Inject
+    protected abstract org.gradle.StartParameter getStartParameter();
+
+    /**
      * Creates a task with default conventions.
      */
     public AbstractXmlTransformTask() {
         getOutputExtension().convention(".xml");
         getXirFormat().convention("compact");
+        getXirStructuralIndentation().convention(false);
         getJsonMode().convention("auto");
         getWorkers().convention(1);
         getFailOnError().convention(true);
+        getForce().convention(false);
+        getIncrementalProcessing().convention(true);
+        getReplaceExistingOutputs().convention(false);
+        getOutputs().upToDateWhen(task -> !getForce().get());
         getProjectDir().convention(getProject().getLayout().getProjectDirectory());
     }
 
@@ -371,14 +420,15 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
     @Override
     @PathSensitive(PathSensitivity.RELATIVE)
     public org.gradle.api.file.FileTree getSource() {
-        return super.getSource();
+        return incrementalSource;
     }
 
     /**
      * Executes transformations for all resolved source files.
      *
      * <p>Files are processed deterministically and may run in parallel when
-     * {@code workers > 1}.</p>
+     * {@code workers > 1}. Per-file transforms reuse outputs whose recorded input and output
+     * size and timestamp still match, unless the transformation definition changed.</p>
      */
     @TaskAction
     public void transformAll() {
@@ -393,16 +443,55 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
                 Collections.unmodifiableMap(new HashMap<>(getParams().getOrElse(Map.of())));
 
         if (hasExplicitInput) {
-            transformExplicit(params);
+            transformExplicit(params, supportsIncrementalTransforms());
             return;
         }
 
         List<File> inputFiles = new ArrayList<>(getSource().getFiles());
         Collections.sort(inputFiles);
         Map<Path, String> relativePaths = resolveRelativePaths();
+        boolean incremental = supportsIncrementalTransforms();
+        boolean perFile = incremental && getIncrementalProcessing().get() && !getForce().get();
+        TransformState state = null;
+        if (perFile && getOutputDir().isPresent()) {
+            File stateRoot = getOutputDir().get().getAsFile();
+            String fingerprint = transformationFingerprint(inputFiles);
+            TransformState previous = TransformState.load(stateFile());
+            boolean reuse =
+                    !getStartParameter().isRerunTasks()
+                            && fingerprint.equals(previous.fingerprint());
+            state = previous.withFingerprint(fingerprint, reuse);
+            Set<File> expected = new java.util.HashSet<>();
+            for (File file : inputFiles) {
+                expected.add(outputFileFor(file, stateRoot, relativePaths));
+            }
+            for (File stale : previous.outputsNotIn(expected)) {
+                if (stale.isFile() && stale.delete()) {
+                    getLogger().info("Removed stale output {}", stale);
+                }
+            }
+            state.retainOnly(expected);
+            if (reuse) {
+                TransformState reusable = state;
+                int before = inputFiles.size();
+                inputFiles.removeIf(
+                        file ->
+                                reusable.isCurrent(
+                                        file, outputFileFor(file, stateRoot, relativePaths)));
+                getLogger()
+                        .lifecycle(
+                                "{}: reusing {} of {} up-to-date output(s)",
+                                getName(),
+                                before - inputFiles.size(),
+                                before);
+            }
+        }
 
         if (inputFiles.isEmpty()) {
-            getLogger().lifecycle("{}: no input files matched", getName());
+            if (state != null) {
+                state.save();
+            }
+            getLogger().lifecycle("{}: no input files require transformation", getName());
             return;
         }
 
@@ -418,12 +507,28 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
         int workers = Math.max(1, getWorkers().get());
         List<Exception> failures = Collections.synchronizedList(new ArrayList<>());
 
-        if (workers == 1 || inputFiles.size() == 1) {
-            for (File inputFile : inputFiles) {
-                transformOne(inputFile, outputRoot, relativePaths, params, failures);
+        activeState = state;
+        try {
+            if (workers == 1 || inputFiles.size() == 1) {
+                for (File inputFile : inputFiles) {
+                    transformOne(
+                            inputFile, outputRoot, relativePaths, params, failures, incremental);
+                }
+            } else {
+                runParallel(
+                        inputFiles,
+                        outputRoot,
+                        relativePaths,
+                        params,
+                        workers,
+                        failures,
+                        incremental);
             }
-        } else {
-            runParallel(inputFiles, outputRoot, relativePaths, params, workers, failures);
+        } finally {
+            activeState = null;
+            if (state != null) {
+                state.save();
+            }
         }
 
         if (!failures.isEmpty()) {
@@ -433,7 +538,7 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
         }
     }
 
-    private void transformExplicit(Map<String, String> params) {
+    private void transformExplicit(Map<String, String> params, boolean incremental) {
         File inputFile = getInputFile().get().getAsFile();
         File outputFile = getOutputFile().get().getAsFile();
         if (!inputFile.isFile()) {
@@ -441,16 +546,25 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
         }
 
         long newestDependencyTimestamp = latestDependencyTimestamp(inputFile);
-        if (outputFile.exists() && outputFile.lastModified() >= newestDependencyTimestamp) {
+        if (!incremental
+                && !getForce().get()
+                && !requiresTransformOnExecution(inputFile, outputFile)
+                && outputFile.exists()
+                && outputFile.lastModified() >= newestDependencyTimestamp) {
             getLogger().lifecycle("[SKIP] {}", inputFile);
             return;
         }
 
         File outputParent = outputFile.getParentFile();
         try {
+            prepareOutput(inputFile, outputFile, null);
             if (outputParent != null) {
                 Files.createDirectories(outputParent.toPath());
             }
+        } catch (Exception e) {
+            throw new GradleException("Cannot prepare output " + outputFile, e);
+        }
+        try {
             transform(inputFile, outputFile, params);
             getLogger().lifecycle("[SUCCESS] {} -> {}", inputFile, outputFile);
         } catch (Exception e) {
@@ -468,7 +582,8 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
             Map<Path, String> relativePaths,
             Map<String, String> params,
             int workers,
-            List<Exception> failures) {
+            List<Exception> failures,
+            boolean incremental) {
         try (ExecutorService executor =
                 Executors.newFixedThreadPool(
                         workers, Thread.ofVirtual().name(getName() + "-vt-", 0).factory())) {
@@ -482,7 +597,8 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
                                                 outputRoot,
                                                 relativePaths,
                                                 params,
-                                                failures)));
+                                                failures,
+                                                incremental)));
             }
             for (java.util.concurrent.Future<?> future : futures) {
                 try {
@@ -507,25 +623,38 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
             File outputRoot,
             Map<Path, String> relativePaths,
             Map<String, String> params,
-            List<Exception> failures) {
+            List<Exception> failures,
+            boolean incremental) {
         File outputFile = outputFileFor(inputFile, outputRoot, relativePaths);
         long newestDependencyTimestamp = latestDependencyTimestamp(inputFile);
 
-        if (outputFile.exists() && outputFile.lastModified() >= newestDependencyTimestamp) {
+        if (!incremental
+                && !getForce().get()
+                && !requiresTransformOnExecution(inputFile, outputFile)
+                && outputFile.exists()
+                && outputFile.lastModified() >= newestDependencyTimestamp) {
             getLogger().lifecycle("[SKIP] {}", inputFile);
             return;
         }
 
+        TransformState state = activeState;
+        if (state != null) {
+            state.forget(outputFile);
+        }
         File outputParent = outputFile.getParentFile();
         try {
+            prepareOutput(inputFile, outputFile, outputRoot);
             Files.createDirectories(outputParent.toPath());
         } catch (Exception e) {
-            failures.add(new GradleException("Could not create output directory: " + outputParent));
+            failures.add(new GradleException("Cannot prepare output " + outputFile, e));
             return;
         }
 
         try {
             transform(inputFile, outputFile, params);
+            if (state != null) {
+                state.record(inputFile, outputFile);
+            }
             getLogger().lifecycle("[SUCCESS] {} -> {}", inputFile, outputFile);
         } catch (Exception e) {
             getLogger().error("Failed to transform {}", inputFile, e);
@@ -534,6 +663,144 @@ public abstract class AbstractXmlTransformTask extends SourceTask {
                 failures.add(new GradleException("Failed to transform: " + inputFile, e));
             }
         }
+    }
+
+    private void prepareOutput(File inputFile, File outputFile, File outputRoot) throws Exception {
+        if (!getReplaceExistingOutputs().get()) {
+            return;
+        }
+        File output = outputFile.getCanonicalFile();
+        if (inputFile.getCanonicalFile().equals(output)
+                || (outputRoot != null
+                        && !output.toPath().startsWith(outputRoot.getCanonicalFile().toPath()))) {
+            throw new GradleException(
+                    "Invalid output path " + output + " for task '" + getPath() + "'.");
+        }
+        if (output.exists() && !output.delete()) {
+            throw new GradleException(
+                    "Cannot replace output file " + output + " for task '" + getPath() + "'.");
+        }
+    }
+
+    /**
+     * Whether this task supports Gradle's incremental source selection.
+     *
+     * @return true for per-file transforms
+     */
+    protected boolean supportsIncrementalTransforms() {
+        return false;
+    }
+
+    /**
+     * Adds task-specific settings that influence every output to the transformation
+     * fingerprint. Input files declared on the task are fingerprinted automatically.
+     *
+     * @param settings ordered setting map to extend
+     */
+    protected void describeTransformation(Map<String, String> settings) {}
+
+    private File stateFile() {
+        return new File(getTemporaryDir(), "xml-transform-state.txt");
+    }
+
+    private String transformationFingerprint(List<File> sourceFiles) {
+        Map<String, String> settings = new java.util.TreeMap<>();
+        settings.put("task.type", getClass().getName());
+        settings.put("task.implementation", implementationFingerprint());
+        settings.put("outputExtension", getOutputExtension().get());
+        settings.put("outputMethod", getOutputMethod().getOrElse(""));
+        settings.put("xirFormat", getXirFormat().getOrElse(""));
+        settings.put(
+                "xirStructuralIndentation", String.valueOf(getXirStructuralIndentation().get()));
+        settings.put("jsonMode", getJsonMode().getOrElse(""));
+        new java.util.TreeMap<>(getParams().getOrElse(Map.of()))
+                .forEach((name, value) -> settings.put("param." + name, value));
+        describeTransformation(settings);
+
+        Set<File> sources = new java.util.HashSet<>();
+        sourceFiles.forEach(file -> sources.add(file.getAbsoluteFile()));
+        List<File> dependencies = new ArrayList<>();
+        for (File file : getInputs().getFiles().getFiles()) {
+            if (!sources.contains(file.getAbsoluteFile())) {
+                dependencies.add(file.getAbsoluteFile());
+            }
+        }
+        Collections.sort(dependencies);
+        for (File dependency : dependencies) {
+            settings.put("file." + dependency.getPath(), contentHash(dependency));
+        }
+
+        java.security.MessageDigest digest = sha256();
+        settings.forEach(
+                (name, value) -> {
+                    digest.update(name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    digest.update((byte) 0);
+                    digest.update(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    digest.update((byte) 0);
+                });
+        return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static final Map<String, String> IMPLEMENTATION_HASHES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String implementationFingerprint() {
+        try {
+            java.security.CodeSource source =
+                    AbstractXmlTransformTask.class.getProtectionDomain().getCodeSource();
+            if (source == null || source.getLocation() == null) {
+                return "unknown";
+            }
+            File location = new File(source.getLocation().toURI());
+            if (!location.isFile()) {
+                return location.getAbsolutePath();
+            }
+            String key =
+                    location.getAbsolutePath()
+                            + ":"
+                            + location.length()
+                            + ":"
+                            + location.lastModified();
+            return IMPLEMENTATION_HASHES.computeIfAbsent(key, ignored -> contentHash(location));
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    private static String contentHash(File file) {
+        if (!file.isFile()) {
+            return file.exists() ? "directory" : "missing";
+        }
+        java.security.MessageDigest digest = sha256();
+        try (java.io.InputStream in = Files.newInputStream(file.toPath())) {
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) >= 0) {
+                digest.update(buffer, 0, read);
+            }
+        } catch (java.io.IOException e) {
+            return "unreadable:" + file.lastModified();
+        }
+        return java.util.HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static java.security.MessageDigest sha256() {
+        try {
+            return java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Whether timestamp checks must be bypassed when Gradle executes this task.
+     *
+     * @param inputFile source file
+     * @param outputFile destination file
+     * @return true to perform the transformation
+     */
+    protected boolean requiresTransformOnExecution(File inputFile, File outputFile) {
+        return false;
     }
 
     /**

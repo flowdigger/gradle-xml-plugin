@@ -144,12 +144,39 @@ Transformations use `XsltTask` and `XQueryTask`.
 - `outputExtension`
 - `outputMethod` (`xml`, `json`, `text`)
 - `outputFormat` (`compact`, `beautified`) for XIR/canonical JSON style
+- `xirStructuralIndentation` (default `false`) enables multiline XIR structure.
+  Standard XIR readers expose added indentation as text; enable only when
+  consumers can safely ignore structural whitespace.
 - `outputMode` (`auto`, `native`, `canonical`) for JSON routing
 - `workers`
 - `failOnError`
+- `force` (default `false`)
+- `incrementalProcessing` (default `true`)
 - `param(name, value)`
 
+Gradle skips an unchanged task. When the task executes, file-tree transforms
+retransform only inputs whose content changed or whose output is missing or
+modified, even when Gradle runs the task non-incrementally (for example after a
+build-script or plugin classpath change). Per-file state is kept in
+`build/tmp/<task>/xml-transform-state.txt`, together with a fingerprint of the
+stylesheet or query, its local `xsl:include`/`xsl:import` closure, parameters,
+output settings, the plugin itself, and other declared task input files. A
+fingerprint change triggers a full transform. Outputs recorded for deleted
+sources are removed. Set `force.set(true)` on an XSLT or XQuery task to execute
+every selected file on every invocation, or use `--rerun-tasks` for a one-off
+full run. Set `incrementalProcessing.set(false)` when every task execution must
+process all selected files but unchanged tasks may remain up-to-date.
+
+Local XSLT includes and imports are tracked automatically. Declare query
+modules, `doc()` and collection inputs with `inputs.files(...)`; Gradle cannot
+infer dynamic external dependencies. Disable incremental processing or enable
+`force` when dependencies cannot be tracked safely.
+
 ### XSLT transformation
+
+For `XsltTask`, `xirInputStructuralIndentation` (default `false`) enables
+AST-aware parsing of the primary XIR input. Enable it only for inputs written
+with structural indentation. It does not change stylesheet or `doc()` readers.
 
 <details>
 <summary>Input/output example in XML and XIR</summary>
