@@ -187,7 +187,7 @@ extensions.getByName("sonar").withGroovyBuilder {
 
 dependencies {
     constraints {
-        add("implementation", "org.apache.httpcomponents.client5:httpclient5:5.6.5")
+        add("implementation", "org.apache.httpcomponents.client5:httpclient5:5.6.6")
         add("implementation", "org.apache.httpcomponents.core5:httpcore5:5.5.1")
         add("implementation", "org.apache.httpcomponents.core5:httpcore5-h2:5.5")
     }
