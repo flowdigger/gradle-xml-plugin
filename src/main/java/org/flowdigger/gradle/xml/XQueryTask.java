@@ -142,6 +142,11 @@ public abstract class XQueryTask extends AbstractXmlTransformTask {
     }
 
     @Override
+    protected boolean supportsIncrementalTransforms() {
+        return true;
+    }
+
+    @Override
     protected long latestDependencyTimestamp(File inputFile) {
         long sourceTimestamp = inputFile.lastModified();
         long queryTimestamp = getQueryFile().get().getAsFile().lastModified();

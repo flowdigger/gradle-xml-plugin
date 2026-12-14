@@ -21,11 +21,16 @@ import net.sf.saxon.s9api.XsltTransformer;
 import org.flowdigger.gradle.xml.json.JsonCanonicalSerializer;
 import org.flowdigger.gradle.xml.json.JsonCanonicalXmlReader;
 import org.flowdigger.gradle.xml.saxon.SaxonXirResolvers;
+import org.flowdigger.xir.XirParser;
 import org.flowdigger.xir.XirReader;
 import org.flowdigger.xir.XirSerializer;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.RegularFileProperty;
+import org.gradle.api.provider.Property;
+import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFile;
+import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.work.DisableCachingByDefault;
@@ -44,7 +49,41 @@ public abstract class XsltTask extends AbstractXmlTransformTask {
     /**
      * Creates an XSLT transformation task.
      */
-    public XsltTask() {}
+    public XsltTask() {
+        getXirInputStructuralIndentation().convention(false);
+        getStylesheetDependencies()
+                .from(
+                        getStylesheet()
+                                .map(file -> StylesheetDependencies.resolve(file.getAsFile()))
+                                .orElse(java.util.Set.of()));
+    }
+
+    /**
+     * Stylesheet modules reached through {@code xsl:include} and {@code xsl:import}.
+     * Resolved automatically from {@link #getStylesheet()}; add further files when the
+     * stylesheet reads them by other means.
+     *
+     * @return stylesheet dependency files
+     */
+    @InputFiles
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getStylesheetDependencies();
+
+    @Override
+    protected void describeTransformation(Map<String, String> settings) {
+        settings.put(
+                "xirInputStructuralIndentation",
+                String.valueOf(getXirInputStructuralIndentation().get()));
+    }
+
+    /**
+     * Enables AST-aware parsing of structural indentation in the primary XIR input.
+     * Enable only for input produced with XIR structural indentation.
+     *
+     * @return input structural indentation property, disabled by default
+     */
+    @Input
+    public abstract Property<Boolean> getXirInputStructuralIndentation();
 
     /**
      * Stylesheet file used to compile the XSLT transformation.
@@ -134,7 +173,10 @@ public abstract class XsltTask extends AbstractXmlTransformTask {
 
     private Source sourceFor(File inputFile) {
         if (isXirFile(inputFile)) {
-            return new SAXSource(new XirReader(), new InputSource(inputFile.toURI().toString()));
+            return new SAXSource(
+                    new XirReader(
+                            XirParser.SyntaxMode.XIR1, getXirInputStructuralIndentation().get()),
+                    new InputSource(inputFile.toURI().toString()));
         }
         if (useCanonicalJsonInput(inputFile)) {
             return new SAXSource(
@@ -153,9 +195,17 @@ public abstract class XsltTask extends AbstractXmlTransformTask {
     }
 
     @Override
+    protected boolean supportsIncrementalTransforms() {
+        return true;
+    }
+
+    @Override
     protected long latestDependencyTimestamp(File inputFile) {
         long sourceTimestamp = inputFile.lastModified();
         long stylesheetTimestamp = getStylesheet().get().getAsFile().lastModified();
+        for (File dependency : getStylesheetDependencies().getFiles()) {
+            stylesheetTimestamp = Math.max(stylesheetTimestamp, dependency.lastModified());
+        }
         return Math.max(sourceTimestamp, stylesheetTimestamp);
     }
 

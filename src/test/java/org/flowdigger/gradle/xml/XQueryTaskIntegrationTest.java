@@ -364,10 +364,10 @@ public class XQueryTaskIntegrationTest {
     }
 
     /**
-     * Verifies per-file timestamp checks skip transformation and emit lifecycle logs.
+     * Verifies rerun-tasks transforms even when outputs have newer timestamps.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerThanSourceAndQuery() throws IOException {
+    public void rerunTransformsWhenOutputIsNewerThanSourceAndQuery() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -416,14 +416,14 @@ public class XQueryTaskIntegrationTest {
                         .withArguments("runXQuery", "--rerun-tasks")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
     }
 
     /**
-     * Verifies timestamp-based skip still applies even when non-file inputs (params) change.
+     * Verifies parameter changes invalidate newer outputs.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerEvenIfParamsChange() throws IOException {
+    public void transformsWhenParamsChangeDespiteNewerOutput() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -484,11 +484,11 @@ public class XQueryTaskIntegrationTest {
                 newGradleRunner()
                         .withProjectDir(testProjectDir.getRoot())
                         .withPluginClasspath()
-                        .withArguments("runXQuery", "--rerun-tasks")
+                        .withArguments("runXQuery")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
-        assertTrue(read(output).contains("<result>Hello Gradle</result>"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
+        assertTrue(read(output).contains("<result>Hi Gradle</result>"));
     }
 
     @Test

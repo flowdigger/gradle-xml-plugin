@@ -2,6 +2,7 @@
 package org.flowdigger.gradle.xml;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -403,10 +404,10 @@ public class XsltTaskIntegrationTest {
     }
 
     /**
-     * Verifies per-file timestamp checks skip transformation and emit lifecycle logs.
+     * Verifies rerun-tasks transforms even when outputs have newer timestamps.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerThanSourceAndStylesheet() throws IOException {
+    public void rerunTransformsWhenOutputIsNewerThanSourceAndStylesheet() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -460,14 +461,14 @@ public class XsltTaskIntegrationTest {
                         .withArguments("runXslt", "--rerun-tasks")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
     }
 
     /**
-     * Verifies timestamp-based skip still applies even when non-file inputs (params) change.
+     * Verifies parameter changes invalidate newer outputs.
      */
     @Test
-    public void skipsTransformationWhenOutputIsNewerEvenIfParamsChange() throws IOException {
+    public void transformsWhenParamsChangeDespiteNewerOutput() throws IOException {
         write(
                 "settings.gradle",
                 """
@@ -533,11 +534,11 @@ public class XsltTaskIntegrationTest {
                 newGradleRunner()
                         .withProjectDir(testProjectDir.getRoot())
                         .withPluginClasspath()
-                        .withArguments("runXslt", "--rerun-tasks")
+                        .withArguments("runXslt")
                         .build();
 
-        assertTrue(secondRun.getOutput().contains("[SKIP]"));
-        assertTrue(read(output).contains("<result>Hello Gradle</result>"));
+        assertTrue(secondRun.getOutput().contains("[SUCCESS]"));
+        assertTrue(read(output).contains("<result>Hi Gradle</result>"));
     }
 
     /**
@@ -970,6 +971,99 @@ public class XsltTaskIntegrationTest {
         String output = read(new File(testProjectDir.getRoot(), "build/out/xslt/input.xir"));
         assertTrue(output.contains("\n"));
         assertTrue(output.contains("(title XML)"));
+    }
+
+    @Test
+    public void readsStructurallyIndentedXirWithoutChangingMixedContent() throws Exception {
+        write("settings.gradle", "rootProject.name = 'xslt-xir-ast-reader-test'");
+        write(
+                "build.gradle",
+                """
+            plugins { id 'org.flowdigger.xml' }
+            tasks.register('toXir', org.flowdigger.gradle.xml.XsltTask) {
+              style 'identity.xsl'
+              input 'input.xml'
+              outputFile.set(layout.buildDirectory.file('input.xir'))
+              outputExtension.set('.xir')
+              outputFormat.set(providers.gradleProperty('outFormat').orElse('beautified'))
+              xirStructuralIndentation.set(true)
+            }
+            ['original', 'ast', 'standard'].each { mode ->
+              tasks.register(mode, org.flowdigger.gradle.xml.XsltTask) {
+                if (mode != 'original') dependsOn('toXir')
+                style 'inspect.xsl'
+                input(mode == 'original' ? 'input.xml' : 'build/input.xir')
+                outputFile.set(layout.buildDirectory.file(mode + '.xml'))
+                xirInputStructuralIndentation.set(mode == 'ast' ?
+                  providers.gradleProperty('astMode').map { it.toBoolean() }.orElse(true) : false)
+              }
+            }
+            """);
+        write("input.xml", "<root>before <b>two</b> after<blank> \n </blank><empty/></root>");
+        write(
+                "identity.xsl",
+                """
+            <xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
+              <xsl:mode on-no-match='shallow-copy'/>
+            </xsl:stylesheet>
+            """);
+        write(
+                "inspect.xsl",
+                """
+            <xsl:stylesheet version='3.0' xmlns:xsl='http://www.w3.org/1999/XSL/Transform'>
+              <xsl:template match='/'>
+                <result text-count='{count(root/text())}'><xsl:copy-of select='root'/></result>
+              </xsl:template>
+            </xsl:stylesheet>
+            """);
+        newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("original", "ast", "standard", "--configuration-cache")
+                .build();
+        File build = new File(testProjectDir.getRoot(), "build");
+        assertTrue(read(new File(build, "input.xir")).contains("\n  (b"));
+        var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+        var original = factory.newDocumentBuilder().parse(new File(build, "original.xml"));
+        var ast = factory.newDocumentBuilder().parse(new File(build, "ast.xml"));
+        var standard = factory.newDocumentBuilder().parse(new File(build, "standard.xml"));
+        assertTrue(original.isEqualNode(ast));
+        assertFalse(original.isEqualNode(standard));
+        var repeated =
+                newGradleRunner()
+                        .withProjectDir(testProjectDir.getRoot())
+                        .withPluginClasspath()
+                        .withArguments("original", "ast", "standard", "--configuration-cache")
+                        .build();
+        assertTrue(repeated.getOutput().contains("Configuration cache entry reused."));
+        newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("ast", "-PastMode=false")
+                .build();
+        assertFalse(
+                original.isEqualNode(
+                        factory.newDocumentBuilder().parse(new File(build, "ast.xml"))));
+        newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("ast", "-PastMode=true")
+                .build();
+        assertTrue(
+                original.isEqualNode(
+                        factory.newDocumentBuilder().parse(new File(build, "ast.xml"))));
+        newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("toXir", "-PoutFormat=compact")
+                .build();
+        assertFalse(read(new File(build, "input.xir")).contains("\n  (b"));
+        newGradleRunner()
+                .withProjectDir(testProjectDir.getRoot())
+                .withPluginClasspath()
+                .withArguments("toXir", "-PoutFormat=beautified")
+                .build();
+        assertTrue(read(new File(build, "input.xir")).contains("\n  (b"));
     }
 
     @Test
