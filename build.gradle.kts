@@ -194,7 +194,7 @@ dependencies {
     add("implementation", "net.sf.saxon:Saxon-HE:13.1")
     add("implementation", "io.xspec:xspec:4.1.2")
     add("implementation", "org.flowdigger:xir-sax:1.1.1")
-    add("implementation", "com.fasterxml.jackson.core:jackson-databind:2.23.0")
+    add("implementation", "com.fasterxml.jackson.core:jackson-databind:2.23.1")
     add("implementation", "name.dmaus.schxslt:schxslt2:1.11.4")
 
     add("testImplementation", gradleTestKit())
